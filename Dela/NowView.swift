@@ -91,7 +91,7 @@ struct Tile: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Circle().fill(accent).frame(width: 12, height: 12)
-                    Text(name).font(.headline).lineLimit(1)
+                    Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer()
                     if on { Image(systemName: "chevron.up").font(.caption) }
                 }
