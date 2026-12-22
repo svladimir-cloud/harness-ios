@@ -1,0 +1,73 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проект Xcode из project.yml
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Сборка для симулятора и скриншот
+        run: |
+          set -o pipefail
+          xcodebuild -project Dela.xcodeproj -scheme Dela -configuration Debug -sdk iphonesimulator \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -40
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "симулятор: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Dela.app
+          xcrun simctl launch "$UDID" ru.harness.dela
+          sleep 8
+          mkdir -p shots
+          xcrun simctl io "$UDID" screenshot shots/01-now.png
+          xcrun simctl ui "$UDID" appearance dark
+          sleep 3
+          xcrun simctl io "$UDID" screenshot shots/01b-now-dark.png
+
+      - name: Неподписанный .ipa для SideStore
+        run: |
+          set -o pipefail
+          xcodebuild -project Dela.xcodeproj -scheme Dela -configuration Release -sdk iphoneos \
+            -derivedDataPath build/dev CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+          mkdir -p ipa/Payload
+          cp -R build/dev/Build/Products/Release-iphoneos/Dela.app ipa/Payload/
+          (cd ipa && zip -qr ../Dela.ipa Payload)
+          ls -la Dela.ipa
+
+      - name: Итог в ветку ci-status
+        if: always()
+        env:
+          BRANCH: ${{ github.ref_name }}
+          STATUS: ${{ job.status }}
+        run: |
+          dir=$(echo "$BRANCH" | tr '/' '-')
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git fetch origin ci-status && git worktree add ../st origin/ci-status || { git worktree add --detach ../st; (cd ../st && git checkout --orphan ci-status && git rm -rfq . || true); }
+          rm -rf "../st/$dir"; mkdir -p "../st/$dir"
+          cp shots/*.png "../st/$dir/" 2>/dev/null || true
+          printf '# %s @ %s\n\n- время: %s\n- сборка: %s\n- запуск: %s\n' "$BRANCH" "$(git rev-parse --short HEAD)" "$(date -u +%FT%TZ)" "$STATUS" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > "../st/$dir/README.md"
+          cd ../st && git add -A && git commit -qm "$BRANCH: $STATUS" && git push origin HEAD:ci-status
+
+      - name: Релиз
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v0.1.${{ github.run_number }}"
+          gh release create "$tag" Dela.ipa --target "$GITHUB_SHA" --title "$tag" --notes "Сборка $GITHUB_SHA. Ставится через SideStore."
