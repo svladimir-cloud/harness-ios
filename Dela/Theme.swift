@@ -1,9 +1,17 @@
 import SwiftUI
 
 // Цвета — близко к Android-версии (зелёная тема Material).
+// Свой цвет для светлой и тёмной темы, как в Material у Android-версии.
+private func adaptive(_ light: (CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+    Color(UIColor { t in
+        let c = t.userInterfaceStyle == .dark ? dark : light
+        return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+    })
+}
+
 extension Color {
-    static let delaPrimary = Color(red: 0.04, green: 0.40, blue: 0.33)
-    static let delaContainer = Color(red: 0.80, green: 0.91, blue: 0.87)
+    static let delaPrimary = adaptive((0.04, 0.40, 0.33), (0.51, 0.84, 0.74))
+    static let delaContainer = adaptive((0.80, 0.91, 0.87), (0.12, 0.27, 0.23))
     static let delaError = Color(red: 0.73, green: 0.10, blue: 0.10)
     static let delaSurface = Color(.secondarySystemBackground)
 }
